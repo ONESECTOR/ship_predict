@@ -86,21 +86,10 @@ def _extract_zip(content: bytes, upload_id: str, filename: str) -> dict:
         for name in zf.namelist():
             if zf.getinfo(name).is_dir:
                 continue
-            ext = Path(name).suffix.lower()
-            if ext and ext not in IMAGE_EXTENSIONS:
-                continue
-            safe_name = Path(name).name or "image.jpg"
-            zf.extract(name, dest)
-            extracted_path = dest / name
-            target = dest / safe_name
-            if extracted_path != target:
-                if target.exists():
-                    target.unlink()
-                try:
-                    shutil.move(str(extracted_path), str(target))
-                except shutil.Error:
-                    pass
             count += 1
+            out_name = f"image_{count - 1}.jpg"
+            data = zf.read(name)
+            (dest / out_name).write_bytes(data)
     for d in sorted(dest.rglob("*"), key=lambda p: len(p.parts), reverse=True):
         if d.is_dir() and d != dest:
             try:
