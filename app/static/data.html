@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Управление данными</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 720px; }
+    h1 { font-size: 1.25rem; }
+    h2 { font-size: 1rem; margin-top: 1.5rem; }
+    a { color: #2563eb; }
+    form { margin: 0.5rem 0; }
+    input[type="file"] { margin: 0.5rem 0; }
+    button { padding: 0.5rem 1rem; background: #1a1a2e; color: #fff; border: none; border-radius: 6px; cursor: pointer; margin-right: 0.5rem; margin-top: 0.25rem; }
+    button:disabled { opacity: 0.6; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #e2e8f0; }
+    .msg { margin-top: 0.5rem; padding: 0.5rem; border-radius: 6px; }
+    .ok { background: #dcfce7; }
+    .err { background: #fee2e2; }
+  </style>
+</head>
+<body>
+  <p><a href="/">← На главную</a></p>
+  <h1>Управление данными</h1>
+  <p>Загрузите архив (ZIP) с изображениями или выберите несколько файлов. Затем запустите обработку для выбранной загрузки.</p>
+
+  <h2>Загрузить датасет</h2>
+  <form id="uploadZip">
+    <label>ZIP-архив: <input type="file" id="zipFile" accept=".zip"></label>
+    <button type="submit">Загрузить архив</button>
+  </form>
+  <form id="uploadFiles">
+    <label>Или несколько изображений: <input type="file" id="imgFiles" accept="image/*" multiple></label>
+    <button type="submit">Загрузить файлы</button>
+  </form>
+  <div id="uploadMsg" class="msg"></div>
+
+  <h2>Загрузки</h2>
+  <button type="button" id="refreshUploads">Обновить</button>
+  <table id="uploadsTable">
+    <thead><tr><th>ID</th><th>Имя</th><th>Файлов</th><th>Дата</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Обработанные</h2>
+  <button type="button" id="refreshProcessed">Обновить</button>
+  <table id="processedTable">
+    <thead><tr><th>ID</th><th>Загрузка</th><th>Файлов</th><th>Дата</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <script>
+    const uploadMsg = document.getElementById("uploadMsg");
+    function showMsg(el, text, ok) {
+      el.textContent = text;
+      el.className = "msg " + (ok ? "ok" : "err");
+    }
+
+    document.getElementById("uploadZip").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("zipFile");
+      if (!input.files.length) { showMsg(uploadMsg, "Выберите ZIP", false); return; }
+      const fd = new FormData();
+      fd.append("file", input.files[0]);
+      try {
+        const r = await fetch("/api/data/upload", { method: "POST", body: fd });
+        const data = await r.json();
+        if (!r.ok) throw new Error(Array.isArray(data.detail) ? data.detail.map(d => d.msg || d).join("; ") : (data.detail?.detail ?? data.detail ?? r.statusText));
+        showMsg(uploadMsg, "Загружено: " + data.file_count + " файлов, id=" + data.id, true);
+        input.value = "";
+        loadUploads();
+      } catch (err) {
+        showMsg(uploadMsg, err.message, false);
+      }
+    });
+
+    document.getElementById("uploadFiles").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("imgFiles");
+      if (!input.files.length) { showMsg(uploadMsg, "Выберите файлы", false); return; }
+      const fd = new FormData();
+      for (let i = 0; i < input.files.length; i++) fd.append("files", input.files[i]);
+      try {
+        const r = await fetch("/api/data/upload", { method: "POST", body: fd });
+        const data = await r.json();
+        if (!r.ok) throw new Error(Array.isArray(data.detail) ? data.detail.map(d => d.msg || d).join("; ") : (data.detail?.detail ?? data.detail ?? r.statusText));
+        showMsg(uploadMsg, "Загружено: " + data.file_count + " файлов, id=" + data.id, true);
+        input.value = "";
+        loadUploads();
+      } catch (err) {
+        showMsg(uploadMsg, err.message, false);
+      }
+    });
+
+    async function loadUploads() {
+      const r = await fetch("/api/data/uploads");
+      const list = await r.json();
+      const tbody = document.querySelector("#uploadsTable tbody");
+      tbody.innerHTML = list.map(u => {
+        const processForm = '<form class="processForm" style="display:inline"><input type="hidden" name="upload_id" value="' + u.id + '"><button type="submit">Обработать</button></form>';
+        return "<tr><td>" + u.id.slice(0, 8) + "</td><td>" + (u.name || "-") + "</td><td>" + u.file_count + "</td><td>" + (u.created_at || "").slice(0, 19) + "</td><td>" + processForm + "</td></tr>";
+      }).join("");
+      tbody.querySelectorAll(".processForm").forEach(form => {
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const id = form.querySelector('input[name="upload_id"]').value;
+          const btn = form.querySelector("button");
+          btn.disabled = true;
+          try {
+            const fd = new FormData();
+            fd.append("upload_id", id);
+            const r = await fetch("/api/data/process", { method: "POST", body: fd });
+            const data = await r.json();
+            if (!r.ok) throw new Error(Array.isArray(data.detail) ? data.detail.map(d => d.msg || d).join("; ") : (data.detail?.detail ?? data.detail ?? r.statusText));
+            showMsg(uploadMsg, "Обработано: " + data.file_count + " файлов", true);
+            loadProcessed();
+          } catch (err) {
+            showMsg(uploadMsg, err.message, false);
+          }
+          btn.disabled = false;
+        });
+      });
+    }
+
+    async function loadProcessed() {
+      const r = await fetch("/api/data/processed");
+      const list = await r.json();
+      const tbody = document.querySelector("#processedTable tbody");
+      tbody.innerHTML = list.map(p => "<tr><td>" + p.id.slice(0, 8) + "</td><td>" + p.upload_id.slice(0, 8) + "</td><td>" + p.file_count + "</td><td>" + (p.created_at || "").slice(0, 19) + "</td></tr>").join("");
+    }
+
+    document.getElementById("refreshUploads").addEventListener("click", loadUploads);
+    document.getElementById("refreshProcessed").addEventListener("click", loadProcessed);
+    loadUploads();
+    loadProcessed();
+  </script>
+</body>
+</html>

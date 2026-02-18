@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Распознавание кораблей</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 560px; }
+    h1 { font-size: 1.25rem; }
+    a { color: #2563eb; }
+    form { margin: 1rem 0; }
+    input[type="file"] { margin: 0.5rem 0; }
+    button { padding: 0.5rem 1rem; background: #1a1a2e; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    #result { margin-top: 1rem; padding: 1rem; background: #f1f5f9; border-radius: 8px; white-space: pre-wrap; }
+    .err { color: #b91c1c; }
+    .hint { font-size: 0.875rem; color: #64748b; margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <p><a href="/">← На главную</a></p>
+  <h1>Распознавание кораблей</h1>
+  <p>Загрузите одно или несколько изображений. Сервис вернёт тип судна или сообщение «корабль не распознан».</p>
+  <p class="hint">Модель обучена на ImageNet.</p>
+  <form id="form">
+    <input type="file" id="files" accept="image/*" multiple>
+    <button type="submit" id="btn">Отправить</button>
+  </form>
+  <div id="result"></div>
+  <script>
+    const form = document.getElementById("form");
+    const files = document.getElementById("files");
+    const btn = document.getElementById("btn");
+    const result = document.getElementById("result");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const list = files.files;
+      if (!list.length) {
+        result.innerHTML = '<span class="err">Выберите файл(ы)</span>';
+        return;
+      }
+      btn.disabled = true;
+      result.textContent = "Загрузка…";
+      try {
+        if (list.length === 1) {
+          const fd = new FormData();
+          fd.append("file", list[0]);
+          const r = await fetch("/api/predict", { method: "POST", body: fd });
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.detail || r.statusText);
+          result.textContent = "Класс: " + data.class + "\nУверенность: " + (data.confidence * 100).toFixed(1) + "%";
+        } else {
+          const fd = new FormData();
+          for (let i = 0; i < list.length; i++) fd.append("files", list[i]);
+          const r = await fetch("/api/predict/batch", { method: "POST", body: fd });
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.detail || r.statusText);
+          result.textContent = data.results.map(x =>
+            x.error ? x.filename + ": " + x.error : x.filename + " → " + x.class + " (" + (x.confidence * 100).toFixed(1) + "%)"
+          ).join("\n");
+        }
+      } catch (err) {
+        result.innerHTML = '<span class="err">' + (err.message || err) + "</span>";
+      }
+      btn.disabled = false;
+    });
+  </script>
+</body>
+</html>
